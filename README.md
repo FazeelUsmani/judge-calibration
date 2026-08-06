@@ -7,7 +7,7 @@ Zero dependencies, pure standard library, one command. Built to drop into a CI
 job without pulling a scientific stack.
 
 ```bash
-pip install judge-calibration
+pip install git+https://github.com/FazeelUsmani/judge-calibration
 judge-calibration labels.csv --min-spearman 0.80
 ```
 
@@ -42,11 +42,11 @@ This tool answers two questions:
 ## Install
 
 ```bash
-pip install judge-calibration
+pip install git+https://github.com/FazeelUsmani/judge-calibration
 ```
 
 Requires Python 3.10+. No other dependencies, ever — that is a design
-constraint, not an accident.
+constraint, not an accident. (Not on PyPI yet — install from git for now.)
 
 ## Use it as a library
 
