@@ -53,7 +53,30 @@ class TestVerbosityBias:
         assert not check.detected
 
 
+    def test_perfect_judge_is_not_blamed_for_longer_good_answers(self):
+        human = [1, 2, 3, 4, 5] * 8
+        lengths = [200 * h + i for i, h in enumerate(human)]
+        assert verbosity_bias(human, lengths).detected
+        assert not verbosity_bias(human, lengths, human).detected
+
+    def test_length_bias_is_found_behind_quality(self):
+        human = [1, 2, 3, 4, 5] * 8
+        padded = {i for i in range(40) if i % 3 == 0}
+        judge = [h + (1 if i in padded else 0) for i, h in enumerate(human)]
+        lengths = [300 + i % 7 + (900 if i in padded else 0) for i in range(40)]
+        assert verbosity_bias(judge, lengths, human).detected
+
+    def test_partial_correlation_hand_computed(self):
+        # Rank correlations 0.8, 0.8 and 0.6: (0.8 - 0.48) / (0.6 * 0.8) = 2/3
+        check = verbosity_bias([1, 2, 3, 4], [1, 2, 4, 3], [2, 1, 3, 4])
+        assert check.magnitude == pytest.approx(2 / 3)
+
+
 class TestSelfPreference:
+    def test_missing_score_is_an_error(self):
+        with pytest.raises(ValueError, match="nan"):
+            self_preference_bias([4.5, float("nan")], [3.8])
+
     def test_favouring_own_family_detected(self):
         check = self_preference_bias([4.5, 4.6, 4.4], [3.8, 3.9, 3.7])
         assert check.detected

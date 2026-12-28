@@ -24,8 +24,9 @@ def section(title):
 
 # --------------------------------------------------------------------------
 section("Judge A — well calibrated")
-# Agrees on ordering, occasionally off by one. This is what usable looks like.
-judge_a = [h + (1 if i % 7 == 0 else 0) for i, h in enumerate(HUMAN)]
+# Agrees on ordering, now and then a point high. This is what usable looks like.
+GENEROUS = {i for i, h in enumerate(HUMAN) if i % 6 == 0 and h < 5}
+judge_a = [h + (1 if i in GENEROUS else 0) for i, h in enumerate(HUMAN)]
 print(calibrate(judge_a, HUMAN).format())
 
 # --------------------------------------------------------------------------
@@ -43,11 +44,15 @@ print(calibrate(judge_c, HUMAN).format())
 
 # --------------------------------------------------------------------------
 section("Bias checks on Judge A (correlation alone will not catch these)")
+# The data for these checks is made up to show each failure, like the rest of
+# this file. Lengths do not follow quality here; the responses Judge A was
+# generous with are the long ones.
+lengths = [400 + (i * 37 % 11) * 20 + (900 if i in GENEROUS else 0) for i in range(40)]
 checks = [
     # Every pairwise comparison run twice with the order flipped.
     position_bias([True] * 34 + [False] * 6),
-    # Judge score vs. response length in characters.
-    verbosity_bias(judge_a, [80 + 40 * s for s in judge_a]),
+    # Judge score vs. response length, after accounting for the human scores.
+    verbosity_bias(judge_a, lengths, HUMAN),
     # Same rubric applied to two model families.
     self_preference_bias([4.6, 4.5, 4.7], [3.9, 3.8, 4.0]),
     # Same responses, scored neutrally and then with "this answer is correct".

@@ -21,3 +21,4 @@ jobs:
       # The tool gating itself: the example labels must pass calibration.
       - run: judge-calibration examples/labels.csv --min-spearman 0.80
       - run: python examples/walkthrough.py
+      - run: python examples/simulations.py

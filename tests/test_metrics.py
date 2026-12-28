@@ -9,6 +9,7 @@ from judge_calibration.metrics import (
     cohens_kappa,
     exact_agreement,
     spearman,
+    spearman_interval,
     within_one,
 )
 
@@ -87,3 +88,46 @@ class TestBias:
     def test_offsetting_errors_cancel(self):
         # Deliberate: mean bias measures systematic offset, not total error.
         assert bias([1, 5], [3, 3]) == pytest.approx(0.0)
+
+
+class TestSpearmanInterval:
+    def test_hand_computed(self):
+        # atanh(0.5) = 0.549306; sqrt((1 + 0.125) / 25) = 0.212132; x 1.96 = 0.415779
+        low, high = spearman_interval(0.5, 28)
+        assert low == pytest.approx(0.13274, abs=1e-4)
+        assert high == pytest.approx(0.74654, abs=1e-4)
+
+    def test_narrows_with_more_items(self):
+        small, large = spearman_interval(0.8, 30), spearman_interval(0.8, 300)
+        assert large[1] - large[0] < small[1] - small[0]
+
+    def test_says_nothing_when_it_cannot(self):
+        assert spearman_interval(0.9, 4) is None
+        assert spearman_interval(1.0, 40) is None
+
+
+class TestMissingScores:
+    @pytest.mark.parametrize("metric", [spearman, within_one, bias])
+    def test_nan_is_an_error_not_a_score(self, metric):
+        with pytest.raises(ValueError, match="position 1 is nan"):
+            metric([1, float("nan"), 3], [1, 2, 3])
+
+    def test_infinity_is_rejected(self):
+        with pytest.raises(ValueError, match="human score at position 2"):
+            spearman([1, 2, 3], [1, 2, float("inf")])
+
+    @pytest.mark.parametrize("metric", [within_one, bias, exact_agreement, cohens_kappa])
+    def test_empty_is_a_clear_error(self, metric):
+        with pytest.raises(ValueError, match="no (scores|labels) provided"):
+            metric([], [])
+
+
+class TestKappaLabels:
+    def test_words(self):
+        # observed 3/4; expected (2/4 * 3/4) + (2/4 * 1/4) = 0.5; kappa = 0.5
+        judge = ["pass", "fail", "pass", "fail"]
+        human = ["pass", "pass", "pass", "fail"]
+        assert cohens_kappa(judge, human) == pytest.approx(0.5)
+
+    def test_fractions_are_not_cut_to_whole_numbers(self):
+        assert cohens_kappa([0.4, 0.6], [0.6, 0.4]) == pytest.approx(-1.0)

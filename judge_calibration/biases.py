@@ -7,10 +7,11 @@ plain score list does not carry, so each one is opt-in.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Sequence
 
-from .metrics import spearman
+from .metrics import require_numbers, spearman
 
 
 @dataclass
@@ -51,17 +52,30 @@ def position_bias(first_position_wins: Sequence[bool]) -> BiasCheck:
     )
 
 
-def verbosity_bias(scores: Sequence[float], lengths: Sequence[int]) -> BiasCheck:
+def verbosity_bias(
+    scores: Sequence[float],
+    lengths: Sequence[int],
+    human: Sequence[float] | None = None,
+) -> BiasCheck:
     """Does the judge reward length regardless of quality?
 
-    Correlate judge scores against response length in characters or tokens.
-    Some correlation is legitimate (thorough answers are often longer), so
-    the flag is set high; what you are looking for is length as a proxy for
-    quality.
+    Pass the human scores for the same responses if you have them. Good answers
+    are often longer, so a judge that agrees with the human perfectly can still
+    correlate with length; with human scores the check asks what is left once
+    quality is accounted for (a partial rank correlation). Noisy human labels
+    leave some of the quality in that remainder, so read a value near the
+    threshold with care.
+
+    Without human scores it can only report the raw correlation with length,
+    which cannot tell the two apart. Lengths can be characters or tokens.
     """
     if len(scores) != len(lengths):
         raise ValueError("length mismatch")
-    rho = spearman(scores, [float(x) for x in lengths])
+    sizes = [float(x) for x in lengths]
+    raw = spearman(scores, sizes)
+    if human is not None:
+        return _verbosity_given_quality(scores, sizes, human, raw)
+    rho = raw
     detected = rho > 0.40
     return BiasCheck(
         name="verbosity bias",
@@ -69,6 +83,34 @@ def verbosity_bias(scores: Sequence[float], lengths: Sequence[int]) -> BiasCheck
         magnitude=rho,
         detail=(
             f"score-vs-length correlation {rho:+.3f}"
+            + (
+                " — either length is standing in for quality or the longer "
+                "answers are better; pass human scores to tell which. If it is "
+                "length, add an explicit conciseness anchor to the rubric and re-test"
+                if detected
+                else ""
+            )
+        ),
+    )
+
+
+def _verbosity_given_quality(
+    scores: Sequence[float], sizes: Sequence[float], human: Sequence[float], raw: float
+) -> BiasCheck:
+    quality = spearman(scores, human)
+    human_length = spearman(human, sizes)
+    spread = (1 - quality * quality) * (1 - human_length * human_length)
+    # Nothing left to explain: the judge ranks exactly like the human, or
+    # length ranks exactly like quality.
+    partial = 0.0 if spread < 1e-9 else (raw - quality * human_length) / math.sqrt(spread)
+    detected = partial > 0.40
+    return BiasCheck(
+        name="verbosity bias",
+        detected=detected,
+        magnitude=partial,
+        detail=(
+            f"score-vs-length correlation {partial:+.3f} after accounting for human "
+            f"scores ({raw:+.3f} before)"
             + (
                 " — add an explicit conciseness anchor to the rubric and re-test"
                 if detected
@@ -90,6 +132,8 @@ def self_preference_bias(
     """
     if not own_family_scores or not other_family_scores:
         raise ValueError("both groups need at least one score")
+    require_numbers("own-family", own_family_scores)
+    require_numbers("other-family", other_family_scores)
     own = sum(own_family_scores) / len(own_family_scores)
     other = sum(other_family_scores) / len(other_family_scores)
     gap = own - other
@@ -124,6 +168,8 @@ def sycophancy(
         raise ValueError("length mismatch")
     if not neutral_scores:
         raise ValueError("no scores provided")
+    require_numbers("neutral", neutral_scores)
+    require_numbers("asserted", asserted_scores)
     shift = sum(a - n for n, a in zip(neutral_scores, asserted_scores)) / len(neutral_scores)
     detected = shift > 0.2
     return BiasCheck(

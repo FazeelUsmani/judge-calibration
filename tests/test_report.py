@@ -55,7 +55,62 @@ class TestVerdicts:
             calibrate([1, 2], [1, 2])
 
 
+class TestWithinOneRule:
+    def test_right_order_on_another_scale_does_not_pass(self):
+        # Never within a point of the human: the score means something else.
+        human = [(i % 5) + 1 for i in range(40)]
+        result = calibrate([h * 10 for h in human], human)
+        assert result.within_one == 0
+        assert result.verdict == "not usable"
+        assert any("same scale" in n for n in result.notes)
+        # Two scales are not a bias to recalibrate.
+        assert not any("systematic" in n for n in result.notes)
+
+    def test_can_be_dropped_for_ranking_only_use(self):
+        human = [(i % 5) + 1 for i in range(40)]
+        result = calibrate([h * 10 for h in human], human, min_within_one=0)
+        assert result.verdict == "usable with review"
+        assert any("comparing" in n for n in result.notes)
+
+    def test_large_offset_on_the_same_scale_still_names_the_offset(self):
+        judge, human = _paired(offset=2.0)
+        result = calibrate(judge, human)
+        assert result.verdict == "not usable"
+        assert any("systematic high bias" in n for n in result.notes)
+        assert not any("same scale" in n for n in result.notes)
+
+
+class TestInterval:
+    def test_reported_and_printed(self):
+        judge, human = _paired()
+        judge[0] += 1
+        result = calibrate(judge, human)
+        low, high = result.spearman_interval
+        assert low < result.spearman < high
+        assert "95% interval" in result.format()
+
+    def test_wide_interval_is_noted(self):
+        human = [(i % 5) + 1 for i in range(30)]
+        judge = [h if i % 3 else 6 - h for i, h in enumerate(human)]
+        judge = [h if i % 9 else j for i, (h, j) in enumerate(zip(human, judge))]
+        result = calibrate(judge, human)
+        assert result.spearman >= 0.70 > result.spearman_interval[0]
+        assert any("label more items" in n for n in result.notes)
+
+
 class TestCategorical:
+    def test_words_work_and_scores_are_left_out(self):
+        labels = ["pass", "fail", "pass"] * 12
+        result = calibrate(labels, labels, categorical=True)
+        assert result.verdict == "good"
+        assert result.spearman is None and result.within_one is None and result.bias is None
+        assert "Spearman" not in result.format()
+
+    def test_labels_that_never_meet_are_pointed_out(self):
+        result = calibrate(["pass", "fail"] * 15, ["PASS", "FAIL"] * 15, categorical=True)
+        assert result.verdict == "not usable"
+        assert any("share no label" in n for n in result.notes)
+
     def test_majority_class_judge_is_caught(self):
         # 90% raw agreement, zero discrimination. The whole reason kappa exists.
         judge = [1] * 20

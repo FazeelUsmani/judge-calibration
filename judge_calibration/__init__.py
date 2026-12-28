@@ -12,15 +12,23 @@ from .biases import (
     sycophancy,
     verbosity_bias,
 )
-from .metrics import bias, cohens_kappa, exact_agreement, spearman, within_one
+from .metrics import (
+    bias,
+    cohens_kappa,
+    exact_agreement,
+    spearman,
+    spearman_interval,
+    within_one,
+)
 from .report import Calibration, calibrate
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "calibrate",
     "Calibration",
     "spearman",
+    "spearman_interval",
     "exact_agreement",
     "within_one",
     "cohens_kappa",
